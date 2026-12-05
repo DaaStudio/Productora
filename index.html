@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<!-- KRİTİK DÜZELTME 1: Global Referrer Policy ve CSP -->
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="img-src * data: blob:;">
 <title>Productora</title>
 <style>
 :root{
@@ -15,7 +18,7 @@ body.light{
   --bg:#f4f6fb;--bg2:#ffffff;--card:#ffffff;--card2:#eef1f8;
   --text:#141824;--muted:#5d6684;--border:rgba(0,0,0,.08);
   --shadow:0 8px 24px rgba(0,0,0,.08);
-  --sub-bg:#e2e7f3;--sub-border:rgba(0,0,0,.12);
+  --sub-bg:#e2e7f3;--sub-border:rgba(0,0,0,.15);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--text);transition:background .25s,color .25s}
@@ -335,7 +338,6 @@ const CONFIG = {
     ready_to_ship:       'ready_to_ship_moq.csv'
   },
   PAGE_SIZE: 20,
-  // GÜNCELLENDİ: Productora paket adı
   PLAY_URL: 'https://play.google.com/store/apps/details?id=com.DaaStudio.Productora',
   EMAIL: 'daastudio42@gmail.com'
 };
@@ -789,6 +791,30 @@ function openProduct(p){
   }
 }
 
+/* ============================================================
+   GELİŞMİŞ RESİM YÜKLEME FONKSİYONLARI (Kullanıcı önerisine göre optimize edildi)
+============================================================ */
+function cleanImageUrl(url) {
+  if (!url) return '';
+  return String(url)
+    .trim()
+    .replace(/^[\u200B-\u200D\uFEFF]/, '') // BOM ve görünmez karakterler
+    .replace(/[\r\n\t]+/g, '')             // Yeni satır/tab
+    .replace(/\s+/g, '');                  // Tüm boşluklar
+}
+
+function safeImageUrl(url) {
+  const clean = cleanImageUrl(url);
+  if (!clean) return '';
+  try {
+    const u = new URL(clean);
+    return u.toString();
+  } catch(e) {
+    try { return encodeURI(clean); }
+    catch(err) { return ''; }
+  }
+}
+
 function makeCard(p){
   const card = document.createElement('div');
   card.className = 'card';
@@ -805,16 +831,54 @@ function makeCard(p){
     b.textContent = '-' + Math.round(p.discount) + '%';
     imgwrap.appendChild(b);
   }
+  
   if(p.image){
     const img = document.createElement('img');
-    img.loading = 'lazy';
+    img.loading = 'lazy'; // Rate limiting için en iyi doğal çözüm
     img.alt = p.title;
-    img.onload = () => { spinner.remove(); img.style.opacity = 1; };
-    img.onerror = () => { img.remove(); };
+    
+    // KRİTİK DÜZELTME 2 & 4: Referrer ve Crossorigin
+    img.setAttribute('referrerpolicy', 'no-referrer');
+    img.setAttribute('crossorigin', 'anonymous');
+    
     img.style.opacity = 0;
     img.style.transition = 'opacity .3s';
-    img.src = p.image;
+    
+    const finalUrl = safeImageUrl(p.image);
+    let retryCount = 0;
+    const maxRetries = 1;
+
+    img.onload = () => { 
+      spinner.remove(); 
+      img.style.opacity = 1; 
+    };
+    
+    img.onerror = () => { 
+      if(retryCount < maxRetries){
+        retryCount++;
+        // KRİTİK DÜZELTME 3: Cache bypass ile tekrar dene
+        setTimeout(() => {
+          img.src = finalUrl + (finalUrl.includes('?') ? '&' : '?') + '_retry=' + Date.now();
+        }, 500);
+      } else {
+        // Tüm denemeler başarısız olursa temiz bir fallback göster
+        img.remove();
+        spinner.remove();
+        const fallback = document.createElement('div');
+        fallback.style.cssText = 'font-size:48px;opacity:0.2;display:grid;place-items:center;width:100%;height:100%;';
+        fallback.textContent = '🖼️';
+        imgwrap.appendChild(fallback);
+      }
+    };
+    
+    img.src = finalUrl;
     imgwrap.appendChild(img);
+  } else {
+    spinner.remove();
+    const fallback = document.createElement('div');
+    fallback.style.cssText = 'font-size:48px;opacity:0.2;display:grid;place-items:center;width:100%;height:100%;';
+    fallback.textContent = '🖼️';
+    imgwrap.appendChild(fallback);
   }
 
   const body = document.createElement('div');
@@ -1093,9 +1157,6 @@ function applyAllUIText(){
   document.getElementById('langSelect').value = currentLang;
 }
 
-/* ============================================================
-   GÜNCELLENMİŞ: Privacy Policy (Profesyonelce düzenlendi)
-============================================================ */
 function buildPrivacyHTML(){
   return `
     <div class="info-section">
@@ -1125,9 +1186,6 @@ function buildPrivacyHTML(){
     </div>`;
 }
 
-/* ============================================================
-   GÜNCELLENMİŞ: Terms & Conditions (Profesyonelce düzenlendi)
-============================================================ */
 function buildTermsHTML(){
   return `
     <div class="info-section">
