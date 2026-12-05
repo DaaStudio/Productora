@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<!-- KRİTİK DÜZELTME 1: Global Referrer Policy ve CSP -->
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="img-src * data: blob:;">
 <title>Productora</title>
 <style>
 :root{
@@ -788,6 +791,30 @@ function openProduct(p){
   }
 }
 
+/* ============================================================
+   GELİŞMİŞ RESİM YÜKLEME FONKSİYONLARI (Kullanıcı önerisine göre optimize edildi)
+============================================================ */
+function cleanImageUrl(url) {
+  if (!url) return '';
+  return String(url)
+    .trim()
+    .replace(/^[\u200B-\u200D\uFEFF]/, '') // BOM ve görünmez karakterler
+    .replace(/[\r\n\t]+/g, '')             // Yeni satır/tab
+    .replace(/\s+/g, '');                  // Tüm boşluklar
+}
+
+function safeImageUrl(url) {
+  const clean = cleanImageUrl(url);
+  if (!clean) return '';
+  try {
+    const u = new URL(clean);
+    return u.toString();
+  } catch(e) {
+    try { return encodeURI(clean); }
+    catch(err) { return ''; }
+  }
+}
+
 function makeCard(p){
   const card = document.createElement('div');
   card.className = 'card';
@@ -805,20 +832,19 @@ function makeCard(p){
     imgwrap.appendChild(b);
   }
   
-  // GELİŞTİRİLMİŞ RESİM YÜKLEME MANTIĞI
   if(p.image){
     const img = document.createElement('img');
-    img.loading = 'lazy';
+    img.loading = 'lazy'; // Rate limiting için en iyi doğal çözüm
     img.alt = p.title;
-    img.setAttribute('referrerpolicy', 'no-referrer'); // Hotlink korumasını aşmak için kritik
+    
+    // KRİTİK DÜZELTME 2 & 4: Referrer ve Crossorigin
+    img.setAttribute('referrerpolicy', 'no-referrer');
+    img.setAttribute('crossorigin', 'anonymous');
+    
     img.style.opacity = 0;
     img.style.transition = 'opacity .3s';
     
-    let imgUrl = p.image.trim();
-    // URL protokollerini düzelt (// veya http:// ise https:// yap)
-    if(imgUrl.startsWith('//')) imgUrl = 'https:' + imgUrl;
-    else if(imgUrl.startsWith('http://')) imgUrl = 'https://' + imgUrl.slice(7);
-
+    const finalUrl = safeImageUrl(p.image);
     let retryCount = 0;
     const maxRetries = 1;
 
@@ -830,10 +856,12 @@ function makeCard(p){
     img.onerror = () => { 
       if(retryCount < maxRetries){
         retryCount++;
-        // Önbellek (cache) sorunlarını aşmak için URL'ye benzersiz bir parametre ekleyerek tekrar dene
-        img.src = imgUrl + (imgUrl.includes('?') ? '&' : '?') + '_r=' + Date.now();
+        // KRİTİK DÜZELTME 3: Cache bypass ile tekrar dene
+        setTimeout(() => {
+          img.src = finalUrl + (finalUrl.includes('?') ? '&' : '?') + '_retry=' + Date.now();
+        }, 500);
       } else {
-        // Tüm denemeler başarısız olursa resmi kaldır ve yer tutucu göster
+        // Tüm denemeler başarısız olursa temiz bir fallback göster
         img.remove();
         spinner.remove();
         const fallback = document.createElement('div');
@@ -843,7 +871,7 @@ function makeCard(p){
       }
     };
     
-    img.src = imgUrl;
+    img.src = finalUrl;
     imgwrap.appendChild(img);
   } else {
     spinner.remove();
